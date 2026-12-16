@@ -57,6 +57,14 @@ xcodebuild -project FT710Mobile.xcodeproj -scheme FT710Mobile \
 
 工程配置只改 `project.yml`(部署目标、bundle id、签名团队),不要在 Xcode 里手改工程文件后忘记回写。`DEVELOPMENT_TEAM` 当前硬编码为 `VQ89MM7935`,换账号请改 `project.yml`。
 
+## GitHub Actions:打包未签名 IPA
+
+[`../.github/workflows/ios-unsigned-ipa.yml`](../.github/workflows/ios-unsigned-ipa.yml) 在 GitHub 的 macOS runner 上以 `CODE_SIGNING_ALLOWED=NO` 构建 Release 版 `FT710Mobile.app`,再打包成 `FT710Mobile-<版本>-<构建号>-unsigned.ipa` 并作为 workflow artifact 上传。
+
+- 手动触发:仓库 **Actions → Build Unsigned IPA → Run workflow**
+- 推送 `v*` tag 时自动触发
+- 产物不含签名和描述文件,安装时需要由 Sideloadly / AltStore 等工具用本机证书重新签名
+
 ## 配置(App 内)
 
 - **服务器地址**: 登录页输入 `host:port`(默认 `radio.vlsc.net:8888`),`@AppStorage("serverHost")` 持久化,下次自动填入。

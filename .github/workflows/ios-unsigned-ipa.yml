@@ -1,0 +1,83 @@
+name: Build Unsigned IPA
+
+on:
+  workflow_dispatch:
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  contents: read
+
+jobs:
+  build-ios-unsigned-ipa:
+    name: Build unsigned IPA (FT710Mobile)
+    runs-on: macos-15
+    timeout-minutes: 45
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Show Xcode version
+        run: |
+          xcodebuild -version
+          xcodebuild -showsdks
+
+      - name: Build FT710Mobile (Release, no signing)
+        working-directory: FT710Mobile
+        run: |
+          set -euo pipefail
+          xcodebuild \
+            -project FT710Mobile.xcodeproj \
+            -scheme FT710Mobile \
+            -configuration Release \
+            -sdk iphoneos \
+            -destination 'generic/platform=iOS' \
+            -derivedDataPath "$RUNNER_TEMP/DerivedData" \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            CODE_SIGN_ENTITLEMENTS="" \
+            build
+
+      - name: Package unsigned IPA
+        id: package
+        working-directory: FT710Mobile
+        run: |
+          set -euo pipefail
+          APP="$RUNNER_TEMP/DerivedData/Build/Products/Release-iphoneos/FT710Mobile.app"
+          if [ ! -d "$APP" ]; then
+            echo "::error::Build product not found: $APP"
+            exit 1
+          fi
+
+          VERSION=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$APP/Info.plist")
+          BUILD=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' "$APP/Info.plist")
+          IPA_NAME="FT710Mobile-${VERSION}-${BUILD}-unsigned.ipa"
+          IPA_PATH="$GITHUB_WORKSPACE/$IPA_NAME"
+
+          STAGE="$RUNNER_TEMP/ipa-stage"
+          rm -rf "$STAGE"
+          mkdir -p "$STAGE/Payload"
+          cp -R "$APP" "$STAGE/Payload/"
+
+          # 产物必须是真的未签名：如果 Xcode 意外签名了，直接失败而不是发布一个误导性的“未签名”包。
+          if [ -d "$STAGE/Payload/FT710Mobile.app/_CodeSignature" ]; then
+            echo "::error::Unexpected _CodeSignature in app bundle; refusing to publish a signed IPA"
+            exit 1
+          fi
+
+          (cd "$STAGE" && zip -qry "$IPA_PATH" Payload)
+
+          echo "ipa=$IPA_PATH" >> "$GITHUB_OUTPUT"
+          echo "name=$IPA_NAME" >> "$GITHUB_OUTPUT"
+          ls -lh "$IPA_PATH"
+
+      - name: Upload unsigned IPA artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ steps.package.outputs.name }}
+          path: ${{ steps.package.outputs.ipa }}
+          if-no-files-found: error
+          retention-days: 14

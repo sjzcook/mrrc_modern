@@ -50,6 +50,7 @@
 		E5330CF62CD88CD132708D12 /* ContentView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 75A3B8FD0CC31411814FB37E /* ContentView.swift */; };
 		F175F65CFE7A42BE4FC00205 /* PTTManagerTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = D67E345007A6E8392C7E0916 /* PTTManagerTests.swift */; };
 		F3C4641C77ECF03BBF0537C9 /* MeterBarView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 902B42102F8B88B3287DC547 /* MeterBarView.swift */; };
+		F8B2C3D4E5F60718293A4B5C /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = E7A1B2C3D4E5F60718293A4B /* Assets.xcassets */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
@@ -110,6 +111,7 @@
 		F1B74F206BEC73DD89D06D4F /* OpusDecoder.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OpusDecoder.swift; sourceTree = "<group>"; };
 		FE28F37FF739B471BB2C71E0 /* opus_types.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = opus_types.h; sourceTree = "<group>"; };
 		FF74DEA1C9A60039A4A0FB54 /* OpusEncoder.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OpusEncoder.swift; sourceTree = "<group>"; };
+		E7A1B2C3D4E5F60718293A4B /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXGroup section */
@@ -259,6 +261,7 @@
 			isa = PBXGroup;
 			children = (
 				8BF512FC5B2488D852CD90B0 /* Sources */,
+				A9C3D4E5F60718293A4B5C6D /* Resources */,
 				916E1BB80BEA8CA3854B6EC4 /* Tests */,
 				9165CD5CA971B9BAC294E28E /* Products */,
 			);
@@ -302,6 +305,14 @@
 				BCF414FDEC6980A57582ACBD /* WaterfallView.swift */,
 			);
 			path = UI;
+			sourceTree = "<group>";
+		};
+		A9C3D4E5F60718293A4B5C6D /* Resources */ = {
+			isa = PBXGroup;
+			children = (
+				E7A1B2C3D4E5F60718293A4B /* Assets.xcassets */,
+			);
+			path = Resources;
 			sourceTree = "<group>";
 		};
 /* End PBXGroup section */
@@ -385,6 +396,7 @@
 			isa = PBXResourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				F8B2C3D4E5F60718293A4B5C /* Assets.xcassets in Resources */,
 				10B0537242FDBAC530D00D32 /* libopus.a in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;

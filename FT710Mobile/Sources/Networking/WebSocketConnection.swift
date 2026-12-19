@@ -138,6 +138,12 @@ extension WebSocketConnection: URLSessionWebSocketDelegate, URLSessionTaskDelega
         InsecureTLS.acceptAnyServerTrust(challenge, completionHandler: completionHandler)
     }
 
+    func urlSession(_ session: URLSession, task: URLSessionTask,
+                    didReceive challenge: URLAuthenticationChallenge,
+                    completionHandler: @escaping (URLSession.AuthChallengeDisposition, URLCredential?) -> Void) {
+        InsecureTLS.acceptAnyServerTrust(challenge, completionHandler: completionHandler)
+    }
+
     func urlSession(_ session: URLSession, webSocketTask: URLSessionWebSocketTask,
                     didOpenWithProtocol protocol: String?) {
         guard session === self.session else { return }  // ignore stale sessions

@@ -24,11 +24,20 @@ enum InsecureTLS {
 }
 
 /// Delegate for `URLSession.insecureRadio` (HTTP login / reconnect).
-final class InsecureTLSDelegate: NSObject, URLSessionDelegate {
+final class InsecureTLSDelegate: NSObject, URLSessionDelegate, URLSessionTaskDelegate {
     static let shared = InsecureTLSDelegate()
 
     func urlSession(
         _ session: URLSession,
+        didReceive challenge: URLAuthenticationChallenge,
+        completionHandler: @escaping (URLSession.AuthChallengeDisposition, URLCredential?) -> Void
+    ) {
+        InsecureTLS.acceptAnyServerTrust(challenge, completionHandler: completionHandler)
+    }
+
+    func urlSession(
+        _ session: URLSession,
+        task: URLSessionTask,
         didReceive challenge: URLAuthenticationChallenge,
         completionHandler: @escaping (URLSession.AuthChallengeDisposition, URLCredential?) -> Void
     ) {

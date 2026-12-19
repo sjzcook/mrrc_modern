@@ -51,6 +51,7 @@
 		F175F65CFE7A42BE4FC00205 /* PTTManagerTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = D67E345007A6E8392C7E0916 /* PTTManagerTests.swift */; };
 		F3C4641C77ECF03BBF0537C9 /* MeterBarView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 902B42102F8B88B3287DC547 /* MeterBarView.swift */; };
 		F8B2C3D4E5F60718293A4B5C /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = E7A1B2C3D4E5F60718293A4B /* Assets.xcassets */; };
+		D2E3F4A5B60718293A4B5C6D /* InsecureTLS.swift in Sources */ = {isa = PBXBuildFile; fileRef = C1D2E3F4A5B60718293A4B5C /* InsecureTLS.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
@@ -112,6 +113,7 @@
 		FE28F37FF739B471BB2C71E0 /* opus_types.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = opus_types.h; sourceTree = "<group>"; };
 		FF74DEA1C9A60039A4A0FB54 /* OpusEncoder.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OpusEncoder.swift; sourceTree = "<group>"; };
 		E7A1B2C3D4E5F60718293A4B /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
+		C1D2E3F4A5B60718293A4B5C /* InsecureTLS.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = InsecureTLS.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXGroup section */
@@ -235,6 +237,7 @@
 			children = (
 				EA35D4D362BF3B541D7EE8A5 /* ConnectionManager.swift */,
 				599667BB247E4B195330A60F /* WebSocketConnection.swift */,
+				C1D2E3F4A5B60718293A4B5C /* InsecureTLS.swift */,
 			);
 			path = Networking;
 			sourceTree = "<group>";
@@ -457,6 +460,7 @@
 				2B271D21C0EA52DEE9081A1D /* VFOButtons.swift in Sources */,
 				2FB0F597540EA56D90C06C89 /* WaterfallView.swift in Sources */,
 				BFDEB099AF669F554FEFD42F /* WebSocketConnection.swift in Sources */,
+				D2E3F4A5B60718293A4B5C6D /* InsecureTLS.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

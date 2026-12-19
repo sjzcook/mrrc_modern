@@ -73,7 +73,7 @@ final class RadioViewModel: ObservableObject {
             req.httpBody = try? JSONSerialization.data(withJSONObject: body)
 
             do {
-                let (data, response) = try await URLSession.shared.data(for: req)
+                let (data, response) = try await URLSession.insecureRadio.data(for: req)
                 var token: String?
                 if let httpResp = response as? HTTPURLResponse,
                    httpResp.statusCode == 200,
@@ -127,7 +127,7 @@ final class RadioViewModel: ObservableObject {
         let body: [String: String] = ["password": connection.password ?? ""]
         req.httpBody = try? JSONSerialization.data(withJSONObject: body)
 
-        URLSession.shared.dataTask(with: req) { [weak self] data, response, error in
+        URLSession.insecureRadio.dataTask(with: req) { [weak self] data, response, error in
             DispatchQueue.main.async {
                 guard let self = self else { return }
 

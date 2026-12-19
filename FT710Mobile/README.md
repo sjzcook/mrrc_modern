@@ -23,7 +23,7 @@
 | 设备 | **iPhone 真机**(模拟器无法构建:内置 `libopus.a` 只有 arm64 真机 slice) |
 | 系统 | iOS 17.0+ |
 | 开发 | Xcode 15+(iOS 17 SDK)、[XcodeGen](https://github.com/yonaskolb/XcodeGen)(`brew install xcodegen`)、Apple 开发者账号(真机签名) |
-| 服务端 | 本仓库根的 FastAPI 服务端(`server.py`)已连接 FT-710 并启用 TLS,默认端口 8888。App 硬编码 `https/wss`,**需要 iOS 信任的 TLS 证书**,连不了 `--no-ssl` 服务端 |
+| 服务端 | 本仓库根的 FastAPI 服务端(`server.py`)已连接 FT-710 并启用 TLS,默认端口 8888。App 硬编码 `https/wss`(连不了 `--no-ssl` 服务端),但已显式关闭服务器证书校验,可直接连接自签名 HTTPS/WSS 服务端 |
 
 服务端启动(仓库根,详见根 `AGENTS.md`):
 

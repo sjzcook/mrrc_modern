@@ -133,6 +133,11 @@ final class WebSocketConnection: NSObject, @unchecked Sendable {
 
 extension WebSocketConnection: URLSessionWebSocketDelegate, URLSessionTaskDelegate {
 
+    func urlSession(_ session: URLSession, didReceive challenge: URLAuthenticationChallenge,
+                    completionHandler: @escaping (URLSession.AuthChallengeDisposition, URLCredential?) -> Void) {
+        InsecureTLS.acceptAnyServerTrust(challenge, completionHandler: completionHandler)
+    }
+
     func urlSession(_ session: URLSession, webSocketTask: URLSessionWebSocketTask,
                     didOpenWithProtocol protocol: String?) {
         guard session === self.session else { return }  // ignore stale sessions

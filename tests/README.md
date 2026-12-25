@@ -6,6 +6,10 @@ Automated test suite covering the core backend modules for MRRC Web Control
 (FT-710, the Icom CI-V family, the Yaesu SDR profile family, Xiegu, the
 SunSDR2 DX native network backend and the FlexRadio SmartSDR backend). All tests run
 **without hardware** — no radio, no serial port, no USB audio device needed.
+2026-12-26: `test_ios_login.py` adds 5 source-contract tests in 1 module
+to the baseline below (4867/220 including this change only). Keychain persistence
+and SwiftUI interaction still require device verification.
+
 4862 tests across 219 test modules（2026-12-16 Kenwood 家族 +63 / +4 模块：`test_kenwood_profiles` 16、`test_kenwood_cat_core` 27、`test_kenwood_wiring` 12、`test_kenwood_diag` 8；此前 4797/215：2026-12-14 实测 4783，2026-12-16 +13（G90 模式档/USB-D 读回）/ +9：G90 离线模拟电台整链路 `SimulatedRadioTests` 与 Hamlib/手册 校对后的三条加固断言，`test_xiegu_g90.py` 内同一模块、模块数不变；该日 +48：音频设备丢失恢复 +9（`test_audio.py` 的 `AudioDeviceGoneRecoveryTests`/`RxDownRecoveryLoopTests` 与 `test_server_ws_protocol.py` 的 `TXSessionRecordingTests` 增例）与 SWR SCAN / CW 解码 +39（`test_cw_decoder.py` 10、`test_swr_scan.py` 19、`test_swr_scan_server.py` 9、`test_cw_decode_server.py` 10）。此前口径：4618/209 from the last full `unittest discover` run on
 2026-12-12 plus the 2026-12-13 ATR-1000 protocol lane, measured per module — `test_atr_frames`
 +39, `test_atr1000_diag` +19, `test_atr1000_client` +3; macOS, including the scope-pipe frame-channel guard, the support
@@ -425,15 +429,17 @@ SDD coverage: AD-005 (V2.7 amendment — stdin control channel + Windows tree ki
 | `NotifyScopePipeTxTests` | 5 | Server → pipe stdin notify: TX/RX transitions, no-write on unchanged state, force resend, dead-pipe guard |
 | `TerminateProcessTreeTests` | 2 | Windows `taskkill /PID /T /F` vs POSIX SIGTERM selection |
 
-### 23. test_ssl_bootstrap.py — Self-Signed TLS Bootstrap (15 tests)
+### 23. test_ssl_bootstrap.py — Self-Signed TLS Bootstrap (17 tests)
 
 SDD coverage: V2.10 (HTTPS-by-default launcher bootstrap)
 
 | Class | Tests | Covers |
 | ------- | ------- | -------- |
-| `SelfSignedCertTests` | 4 | First-run generation, PEM validity, SAN coverage (localhost/hostname/IPs), self-issued 10-year server cert, idempotent reuse |
+| `SelfSignedCertTests` | 4 | First-run generation, PEM validity, SAN coverage (localhost/hostname/IPs), self-issued iOS-compatible server cert (KeyUsage, EKU serverAuth, ≤825 days), idempotent reuse |
+| `SignForReuseTests` | 7 | Idempotent reuse; wrong-name / missing-key / expired / non-certificate / legacy long-lived pairs replace; `ensure_self_signed()` upgrades a legacy pair |
 | `CryptoMissingTests` | 1 | Graceful None when cryptography is unavailable |
 | `LanIpTests` | 1 | LAN IP detection excludes loopback, IPv4-parseable |
+| `ServerSslBootstrapTests` | 4 | Missing cert is signed (not plain HTTP); wildcard bind signs localhost; an existing pair is used untouched; `--no-ssl` is the only plain-HTTP path |
 
 ### 24. test_power_switch.py — Radio Power Command Guards (31 tests)
 

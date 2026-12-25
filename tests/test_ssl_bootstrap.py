@@ -59,7 +59,7 @@ class SelfSignedCertTests(unittest.TestCase):
             self.assertIn(ipaddress.IPv4Address("127.0.0.1"), ip_addrs)
             self.assertIn(ipaddress.IPv6Address("::1"), ip_addrs)
 
-    def test_cert_is_self_issued_and_long_lived(self):
+    def test_cert_is_self_issued_and_ios_compatible(self):
         from cryptography import x509  # local import: bound in this scope, unlike the module-level try
 
         with tempfile.TemporaryDirectory() as tmp:
@@ -69,7 +69,12 @@ class SelfSignedCertTests(unittest.TestCase):
             cert = x509.load_pem_x509_certificate(cert_path.read_bytes())
             self.assertEqual(cert.subject, cert.issuer)
             delta = cert.not_valid_after_utc - cert.not_valid_before_utc
-            self.assertGreaterEqual(delta.days, 3600)  # ~10-year throwaway cert
+            self.assertGreaterEqual(delta.days, 365)
+            self.assertLessEqual(delta, datetime.timedelta(days=825))
+            eku = cert.extensions.get_extension_for_class(x509.ExtendedKeyUsage).value
+            self.assertIn(x509.oid.ExtendedKeyUsageOID.SERVER_AUTH, eku)
+            ku = cert.extensions.get_extension_for_class(x509.KeyUsage).value
+            self.assertTrue(ku.digital_signature)
             # ca=False — it is a server cert, not a CA
             bc = cert.extensions.get_extension_for_class(x509.BasicConstraints)
             self.assertFalse(bc.value.ca)
@@ -219,6 +224,44 @@ class SignForReuseTests(unittest.TestCase):
             assert again is not None
             self.assertEqual(again[0].read_bytes()[:27], b"-----BEGIN CERTIFICATE-----")
             self.assertIn(b"PRIVATE KEY-----", again[1].read_bytes())
+
+    def test_a_legacy_long_lived_certificate_without_eku_is_replaced(self):
+        """iOS 17 rejects certificates without EKU serverAuth or with >825-day validity."""
+        from cryptography import x509
+
+        with tempfile.TemporaryDirectory() as tmp:
+            cert_dir = Path(tmp)
+            cert_path, key_path = self._paths(cert_dir)
+            self._mint(cert_path, key_path, self.NAME)  # 3650 days, no EKU
+            self.assertFalse(ssl_bootstrap._pair_is_usable(cert_path, key_path, [self.NAME]))
+
+            again = ssl_bootstrap.sign_for(self.NAME, cert_dir)
+            assert again is not None
+            cert = x509.load_pem_x509_certificate(again[0].read_bytes())
+            delta = cert.not_valid_after_utc - cert.not_valid_before_utc
+            self.assertLessEqual(delta, datetime.timedelta(days=ssl_bootstrap.MAX_VALID_DAYS))
+            eku = cert.extensions.get_extension_for_class(x509.ExtendedKeyUsage).value
+            self.assertIn(x509.oid.ExtendedKeyUsageOID.SERVER_AUTH, eku)
+
+    def test_ensure_self_signed_replaces_a_legacy_long_lived_pair(self):
+        from cryptography import x509
+
+        with tempfile.TemporaryDirectory() as tmp:
+            cert_dir = Path(tmp)
+            cert_path, key_path = cert_dir / "server.crt", cert_dir / "server.key"
+            self._mint(cert_path, key_path, "localhost")
+            legacy = cert_path.read_bytes()
+
+            made = ssl_bootstrap.ensure_self_signed(cert_dir)
+            assert made is not None
+            self.assertNotEqual(made[0].read_bytes(), legacy)
+            cert = x509.load_pem_x509_certificate(made[0].read_bytes())
+            eku = cert.extensions.get_extension_for_class(x509.ExtendedKeyUsage).value
+            self.assertIn(x509.oid.ExtendedKeyUsageOID.SERVER_AUTH, eku)
+            self.assertLessEqual(
+                cert.not_valid_after_utc - cert.not_valid_before_utc,
+                datetime.timedelta(days=ssl_bootstrap.MAX_VALID_DAYS),
+            )
 
 
 class CryptoMissingTests(unittest.TestCase):

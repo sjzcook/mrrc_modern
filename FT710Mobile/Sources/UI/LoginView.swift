@@ -6,7 +6,8 @@ struct LoginView: View {
     @AppStorage("serverHost") private var host: String = "radio.vlsc.net:8888"
     @State private var password: String = ""
     @State private var showPassword = false
-    @State private var isConnecting = false
+    @State private var rememberPassword = false
+    @State private var storageError = false
     @FocusState private var focusedField: Field?
 
     enum Field { case host, pass }
@@ -88,15 +89,22 @@ struct LoginView: View {
                     .onSubmit { doLogin() }
                 }
 
-                Spacer().frame(height: 8)
+                Toggle("记住密码", isOn: Binding(
+                    get: { rememberPassword },
+                    set: { enabled in
+                        if !enabled && !LoginKeychain.remove(for: address) {
+                            storageError = true
+                            return
+                        }
+                        rememberPassword = enabled
+                    }
+                ))
+                .tint(.orange)
+                .foregroundColor(.white)
 
                 // Login button
                 Button(action: doLogin) {
                     HStack {
-                        if isConnecting {
-                            ProgressView()
-                                .tint(.black)
-                        }
                         Text("连接电台")
                             .font(.headline)
                     }
@@ -106,25 +114,38 @@ struct LoginView: View {
                     .background(isFormValid ? Color.orange : Color.gray)
                     .cornerRadius(12)
                 }
-                .disabled(!isFormValid || isConnecting)
+                .disabled(!isFormValid)
 
                 Spacer()
             }
             .padding(.horizontal, 32)
         }
+        .onChange(of: address, initial: true) { _, newAddress in
+            showPassword = false
+            let saved = LoginKeychain.load(for: newAddress)
+            rememberPassword = saved != nil
+            password = saved ?? ""
+        }
+        .alert("无法更新钥匙串", isPresented: $storageError) {
+            Button("好", role: .cancel) {}
+        } message: {
+            Text("密码保存设置未能更新，请重试。")
+        }
     }
 
+    private var address: String { host.trimmingCharacters(in: .whitespacesAndNewlines) }
+
     private var isFormValid: Bool {
-        !host.trimmingCharacters(in: .whitespaces).isEmpty &&
-        !password.isEmpty
+        !address.isEmpty && !password.isEmpty
     }
 
     private func doLogin() {
         guard isFormValid else { return }
-        isConnecting = true
         focusedField = nil
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) {
-            onLogin(host.trimmingCharacters(in: .whitespaces), password)
+        if rememberPassword && !LoginKeychain.save(password, for: address) {
+            storageError = true
+            return
         }
+        onLogin(address, password)
     }
 }

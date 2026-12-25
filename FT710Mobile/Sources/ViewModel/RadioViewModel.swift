@@ -32,145 +32,70 @@ final class RadioViewModel: ObservableObject {
     private var pingTimer: Timer?
     private let pingInterval: TimeInterval = 2.0
 
-    /// Power on: connect all sockets + start audio session + start heartbeat.
-    func powerOn() {
-        state.powerOn = true
-        connection.connectAll()
-        audioPlayback.start()
-        audioCapture.prepare()
-        startPing()
-    }
+    private var loginTask: Task<Void, Never>?
 
-    /// Reconnect without toggling power state (used from Settings).
-    /// Disconnects cleanly, waits briefly for sockets to close,
-    /// then re-authenticates and reconnects.
     func reconnect() {
+        guard loginTask == nil else { return }
         connection.disconnectAll()
         audioPlayback.stop()
         audioCapture.stop()
         stopPing()
-
-        Task {
-            // Brief pause to let TCP sockets fully close
-            try? await Task.sleep(nanoseconds: 600_000_000)  // 0.6s
-
-            // Re-login to get fresh token
-            let scheme = "https"
-            guard let loginURL = URL(string: "\(scheme)://\(connection.serverHost)/api/auth/login") else {
-                await MainActor.run {
-                    self.connection.connectAll()
-                    self.audioPlayback.start()
-                    self.audioCapture.prepare()
-                    self.startPing()
-                }
-                return
-            }
-
-            var req = URLRequest(url: loginURL)
-            req.httpMethod = "POST"
-            req.setValue("application/json", forHTTPHeaderField: "Content-Type")
-            let body: [String: String] = ["password": connection.password ?? ""]
-            req.httpBody = try? JSONSerialization.data(withJSONObject: body)
-
-            do {
-                let (data, response) = try await URLSession.insecureRadio.data(for: req)
-                var token: String?
-                if let httpResp = response as? HTTPURLResponse,
-                   httpResp.statusCode == 200,
-                   let headerFields = httpResp.allHeaderFields as? [String: String],
-                   let url = httpResp.url {
-                    let cookies = HTTPCookie.cookies(withResponseHeaderFields: headerFields, for: url)
-                    token = cookies.first(where: { $0.name == "ft710_auth" })?.value
-                    if token == nil,
-                       let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any] {
-                        token = json["token"] as? String
-                    }
-                }
-
-                await MainActor.run {
-                    if let tok = token, !tok.isEmpty {
-                        self.connection.updateCredentials(password: tok)
-                        self.bindSockets()
-                    }
-                    self.connection.connectAll()
-                    self.audioPlayback.start()
-                    self.audioCapture.prepare()
-                    self.startPing()
-                }
-            } catch {
-                await MainActor.run {
-                    self.state.connectionError = "重连失败: \(error.localizedDescription)"
-                    self.connection.connectAll()
-                    self.audioPlayback.start()
-                    self.audioCapture.prepare()
-                    self.startPing()
-                }
-            }
-        }
+        powerOnAsync()
     }
 
-    /// Async — logs in via API, gets session token, then connects.
+    /// Initial login, power-on and Settings reconnect share one authentication path.
     func powerOnAsync() {
+        guard loginTask == nil else { return }
+        state.connectionError = nil
         state.powerOn = true
-        startPing()
-
-        let scheme = "https"  // Production server uses HTTPS
-        guard let loginURL = URL(string: "\(scheme)://\(connection.serverHost)/api/auth/login") else {
-            connection.connectAll()
-            audioCapture.prepare()
+        guard let url = URL(string: "https://\(connection.serverHost)/api/auth/login") else {
+            state.connectionError = "服务器地址无效"
+            state.powerOn = false
             return
         }
+        var request = URLRequest(url: url)
+        request.httpMethod = "POST"
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.httpBody = try? JSONEncoder().encode(["password": connection.password ?? ""])
 
-        var req = URLRequest(url: loginURL)
-        req.httpMethod = "POST"
-        req.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        let body: [String: String] = ["password": connection.password ?? ""]
-        req.httpBody = try? JSONSerialization.data(withJSONObject: body)
-
-        URLSession.insecureRadio.dataTask(with: req) { [weak self] data, response, error in
-            DispatchQueue.main.async {
-                guard let self = self else { return }
-
-                // Handle network error
-                if let err = error {
-                    self.state.connectionError = "连接失败: \(err.localizedDescription)"
-                    self.state.powerOn = false
+        loginTask = Task { [weak self] in
+            defer { if !Task.isCancelled { self?.loginTask = nil } }
+            do {
+                let (data, response) = try await URLSession.insecureRadio.data(for: request)
+                guard let self, !Task.isCancelled else { return }
+                guard let http = response as? HTTPURLResponse, http.statusCode == 200 else {
+                    state.connectionError = "登录失败，请检查服务器地址和密码"
+                    state.powerOn = false
                     return
                 }
-
-                // Extract token from Set-Cookie header
-                var token: String?
-                if let httpResp = response as? HTTPURLResponse,
-                   httpResp.statusCode == 200,
-                   let headerFields = httpResp.allHeaderFields as? [String: String],
-                   let url = httpResp.url {
-                    let cookies = HTTPCookie.cookies(withResponseHeaderFields: headerFields, for: url)
-                    token = cookies.first(where: { $0.name == "ft710_auth" })?.value
-                    // Also try JSON body fallback
-                    if token == nil, let data = data,
-                       let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any] {
-                        token = json["token"] as? String
-                    }
+                let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any]
+                let cookies = HTTPCookie.cookies(withResponseHeaderFields: [
+                    "Set-Cookie": http.value(forHTTPHeaderField: "Set-Cookie") ?? ""
+                ], for: url)
+                guard let token = cookies.first(where: { $0.name == "ft710_auth" })?.value
+                        ?? (json?["token"] as? String), !token.isEmpty else {
+                    state.connectionError = "登录失败：服务器未返回会话令牌"
+                    state.powerOn = false
+                    return
                 }
-
-                if let tok = token, !tok.isEmpty {
-                    self.connection.updateCredentials(password: tok)
-                    self.bindSockets()  // re-bind after socket recreation!
-                    self.connection.connectAll()
-                    self.audioCapture.prepare()
-                } else {
-                    self.state.connectionError = "认证失败，请检查密码"
-                    self.state.powerOn = false  // Reset power state on auth failure
-                }
+                connection.installSession(token: token)
+                bindSockets()
+                connection.connectAll()
+                audioPlayback.start()
+                audioCapture.prepare()
+                startPing()
+            } catch {
+                guard let self, !Task.isCancelled else { return }
+                state.connectionError = "连接失败: \(error.localizedDescription)"
+                state.powerOn = false
             }
-            Task.detached { [weak self] in
-                self?.audioPlayback.start()
-            }
-        }.resume()
+        }
     }
 
     /// Power off: disconnect + stop audio + stop heartbeat.
     func powerOff() {
+        loginTask?.cancel()
+        loginTask = nil
         state.powerOn = false
         stopPing()
         connection.disconnectAll()

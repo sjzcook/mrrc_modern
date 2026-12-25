@@ -4,7 +4,7 @@ import Foundation
 @MainActor
 final class ConnectionManager: ObservableObject {
     let serverHost: String
-    private(set) var password: String?
+    let password: String?
 
     private(set) var ctrl: WebSocketConnection!
     private(set) var audioRX: WebSocketConnection!
@@ -24,10 +24,9 @@ final class ConnectionManager: ObservableObject {
         createSockets()
     }
 
-    func updateCredentials(password: String?) {
-        self.password = password
+    func installSession(token: String) {
         disconnectAll()
-        createSockets()
+        createSockets(token: token)
     }
 
     func connectAll() {
@@ -54,15 +53,15 @@ final class ConnectionManager: ObservableObject {
 
     // MARK: - Private
 
-    private func createSockets() {
+    private func createSockets(token: String? = nil) {
         ctrl     = WebSocketConnection(serverHost: serverHost, endpoint: "/WSradio",
-                                        password: password)
+                                        password: token)
         audioRX  = WebSocketConnection(serverHost: serverHost, endpoint: "/WSaudioRX",
-                                        password: password)
+                                        password: token)
         audioTX  = WebSocketConnection(serverHost: serverHost, endpoint: "/WSaudioTX",
-                                        password: password)
+                                        password: token)
         spectrum = WebSocketConnection(serverHost: serverHost, endpoint: "/WSspectrum",
-                                        password: password)
+                                        password: token)
         setupCallbacks()
     }
 

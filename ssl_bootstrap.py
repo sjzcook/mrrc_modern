@@ -2,8 +2,8 @@
 
 A fresh Windows install has no certificates, and `server.py` only enables
 SSL when cert+key exist — so the launcher generates a throwaway
-self-signed certificate on first run (10-year validity, SANs covering
-localhost / hostname / LAN IPs) and reuses it afterwards.  This is a
+self-signed certificate on first run (SANs covering localhost / hostname /
+LAN IPs) and reuses it afterwards.  This is a
 convenience certificate for LAN use: browsers will show an "untrusted"
 warning the user accepts once.  Real deployments can point
 MRRC_SSL_CERT / MRRC_SSL_KEY at proper certificates instead (the
@@ -21,10 +21,15 @@ logger = logging.getLogger("mrrc.ssl")
 
 CERT_FILENAME = "server.crt"
 KEY_FILENAME = "server.key"
-VALID_DAYS = 3650  # throwaway cert — no renewal machinery by design
+# Apple requires TLS server certificates issued after 2019-07-01 to carry
+# ExtendedKeyUsage=serverAuth and to be valid for at most 825 days
+# (support.apple.com/103769).  iOS 17 refuses the handshake otherwise, even
+# when the app's URLSession delegate accepts the server trust.
+MAX_VALID_DAYS = 825
+VALID_DAYS = MAX_VALID_DAYS
 
-# A pair this close to expiry is replaced instead of reused. Ten years make it academic in
-# practice; the check exists so a certificate that is about to expire is never the one served.
+# A pair this close to expiry is replaced instead of reused, so a certificate
+# that is about to expire is never the one served.
 MIN_VALID_REMAINING = datetime.timedelta(days=30)
 
 
@@ -43,19 +48,59 @@ def _lan_ips() -> list[str]:
     except OSError:
         pass
     try:
-        ips.add(socket.gethostbyname(socket.gethostname()))
+        # gethostbyname_ex returns every IPv4 address bound to the host name.
+        # gethostbyname alone returns just the first one; with a VPN/proxy
+        # virtual adapter ahead of the LAN interface that is the proxy's
+        # address (198.18.x.x), and the real LAN IP would be missing from SAN.
+        _, _, host_addrs = socket.gethostbyname_ex(socket.gethostname())
+        ips.update(host_addrs)
     except OSError:
         pass
     ips.discard("127.0.0.1")
     return sorted(ips)
 
 
+def _server_san_entries(x509, dns_names):
+    """SAN list for a LAN-facing server cert: requested names plus this machine."""
+    entries = []
+    seen_dns: set[str] = set()
+    seen_ips: set[str] = set()
+
+    def add_dns(name):
+        if name and name not in seen_dns:
+            seen_dns.add(name)
+            entries.append(x509.DNSName(name))
+
+    def add_ip(value):
+        try:
+            addr = ipaddress.ip_address(str(value))
+        except ValueError:
+            return
+        key = str(addr)
+        if key not in seen_ips:
+            seen_ips.add(key)
+            entries.append(x509.IPAddress(addr))
+
+    for name in dns_names:
+        add_dns(name)
+    hostname = socket.gethostname()
+    add_dns("localhost")
+    add_dns(hostname)
+    add_dns(f"{hostname}.local")
+    add_ip("127.0.0.1")
+    add_ip("::1")
+    for ip in _lan_ips():
+        add_ip(ip)
+    return entries
+
+
 def _pair_is_usable(cert_path: Path, key_path: Path, names) -> bool:
     """Whether the pair already on disk can keep serving ``name``.
 
-    Four ways it cannot, and a bare ``exists()`` would serve every one of them as-is: it names a
+    Ways it cannot, and a bare ``exists()`` would serve every one of them as-is: it names a
     different instance (the hub verifies the upstream *by name*), it has expired, its private half
-    does not match (no TLS handshake can complete), or it is not a certificate at all.
+    does not match (no TLS handshake can complete), it is not a certificate at all, or it predates
+    the iOS 13+ TLS requirements (missing EKU serverAuth, or valid for more than 825 days).
     """
     try:
         from cryptography import x509
@@ -83,6 +128,14 @@ def _pair_is_usable(cert_path: Path, key_path: Path, names) -> bool:
 
     now = datetime.datetime.now(datetime.timezone.utc)
     if cert.not_valid_after_utc - MIN_VALID_REMAINING <= now:
+        return False
+    if cert.not_valid_after_utc - cert.not_valid_before_utc > datetime.timedelta(days=MAX_VALID_DAYS):
+        return False
+    try:
+        eku = cert.extensions.get_extension_for_class(x509.ExtendedKeyUsage).value
+    except x509.ExtensionNotFound:
+        return False
+    if x509.oid.ExtendedKeyUsageOID.SERVER_AUTH not in eku:
         return False
 
     encoding, fmt = serialization.Encoding.DER, serialization.PublicFormat.SubjectPublicKeyInfo
@@ -129,18 +182,26 @@ def sign_for(names, cert_dir: Path, filename: str = "fullchain.pem"):
         return None
     key = ec.generate_private_key(ec.SECP256R1())
     subject = x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, name)])
+    san_entries = _server_san_entries(x509, names)
     now = datetime.datetime.now(datetime.timezone.utc)
+    not_before = now - datetime.timedelta(minutes=5)
     cert = (
         x509.CertificateBuilder()
         .subject_name(subject)
         .issuer_name(subject)
         .public_key(key.public_key())
         .serial_number(x509.random_serial_number())
-        .not_valid_before(now - datetime.timedelta(minutes=5))
-        .not_valid_after(now + datetime.timedelta(days=VALID_DAYS))
-        .add_extension(x509.SubjectAlternativeName([x509.DNSName(n) for n in names]),
+        .not_valid_before(not_before)
+        .not_valid_after(not_before + datetime.timedelta(days=VALID_DAYS))
+        .add_extension(x509.SubjectAlternativeName(san_entries),
                        critical=False)
         .add_extension(x509.BasicConstraints(ca=False, path_length=None), critical=True)
+        .add_extension(x509.KeyUsage(
+            digital_signature=True, content_commitment=False, key_encipherment=False,
+            data_encipherment=False, key_agreement=False, key_cert_sign=False,
+            crl_sign=False, encipher_only=False, decipher_only=False), critical=True)
+        .add_extension(x509.ExtendedKeyUsage([x509.oid.ExtendedKeyUsageOID.SERVER_AUTH]),
+                       critical=False)
         .sign(key, hashes.SHA256())
     )
     cert_path.write_bytes(cert.public_bytes(serialization.Encoding.PEM))
@@ -169,7 +230,14 @@ def ensure_self_signed(cert_dir: Path):
     cert_path = cert_dir / CERT_FILENAME
     key_path = cert_dir / KEY_FILENAME
     if cert_path.exists() and key_path.exists():
-        return cert_path, key_path
+        try:
+            import cryptography  # noqa: F401  (the pair check needs it)
+        except ImportError:
+            # No way to inspect the pair, but it was servable before this
+            # check existed; never degrade HTTPS because the verifier is absent.
+            return cert_path, key_path
+        if _pair_is_usable(cert_path, key_path, ["localhost"]):
+            return cert_path, key_path
 
     try:
         from cryptography import x509
@@ -182,33 +250,28 @@ def ensure_self_signed(cert_dir: Path):
 
     try:
         key = ec.generate_private_key(ec.SECP256R1())
-        hostname = socket.gethostname()
-        san_entries: list[x509.GeneralName] = [
-            x509.DNSName("localhost"),
-            x509.DNSName(hostname),
-            x509.DNSName(f"{hostname}.local"),
-            x509.IPAddress(ipaddress.IPv4Address("127.0.0.1")),
-            x509.IPAddress(ipaddress.IPv6Address("::1")),
-        ]
-        for ip in _lan_ips():
-            try:
-                san_entries.append(x509.IPAddress(ipaddress.IPv4Address(ip)))
-            except ValueError:
-                pass
+        san_entries = _server_san_entries(x509, ["localhost"])
 
         now = datetime.datetime.now(datetime.timezone.utc)
+        not_before = now - datetime.timedelta(minutes=5)
         cert = (
             x509.CertificateBuilder()
             .subject_name(x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, "localhost")]))
             .issuer_name(x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, "localhost")]))
             .public_key(key.public_key())
             .serial_number(x509.random_serial_number())
-            .not_valid_before(now - datetime.timedelta(minutes=5))
-            .not_valid_after(now + datetime.timedelta(days=VALID_DAYS))
+            .not_valid_before(not_before)
+            .not_valid_after(not_before + datetime.timedelta(days=VALID_DAYS))
             .add_extension(x509.SubjectAlternativeName(san_entries), critical=False)
             .add_extension(
                 x509.BasicConstraints(ca=False, path_length=None), critical=True
             )
+            .add_extension(x509.KeyUsage(
+                digital_signature=True, content_commitment=False, key_encipherment=False,
+                data_encipherment=False, key_agreement=False, key_cert_sign=False,
+                crl_sign=False, encipher_only=False, decipher_only=False), critical=True)
+            .add_extension(x509.ExtendedKeyUsage([x509.oid.ExtendedKeyUsageOID.SERVER_AUTH]),
+                           critical=False)
             .sign(key, hashes.SHA256())
         )
 

@@ -19,45 +19,45 @@ struct FT710MobileApp: App {
             } else {
                 LoginView { host, pass in
                     savedHost = host
-                    savePassword(pass, for: host)
-                    viewModel = RadioViewModel(serverHost: host, password: pass)
+                    let vm = RadioViewModel(serverHost: host, password: pass)
+                    viewModel = vm
+                    vm.powerOnAsync()
                     isLoggedIn = true
                 }
                 .preferredColorScheme(.dark)
-                .onAppear {
-                    if !savedHost.isEmpty, let pass = loadPassword(for: savedHost) {
-                        viewModel = RadioViewModel(serverHost: savedHost, password: pass)
-                        isLoggedIn = true
-                    }
-                }
             }
         }
     }
+}
 
-    // MARK: - Keychain
-
-    private let keychainAccount = "ft710_mobile"
-
-    private func savePassword(_ pass: String, for host: String) {
-        guard !pass.isEmpty else { return }
-        let query: [String: Any] = [
+enum LoginKeychain {
+    private static func query(for host: String) -> [String: Any] {
+        [
             kSecClass as String: kSecClassGenericPassword,
-            kSecAttrServer as String: host,
-            kSecAttrAccount as String: keychainAccount,
-            kSecValueData as String: pass.data(using: .utf8)!,
+            kSecAttrService as String: "com.hamradio.ft710mobile.login",
+            kSecAttrAccount as String: host,
         ]
-        SecItemDelete(query as CFDictionary)
-        SecItemAdd(query as CFDictionary, nil)
     }
 
-    private func loadPassword(for host: String) -> String? {
-        let query: [String: Any] = [
-            kSecClass as String: kSecClassGenericPassword,
-            kSecAttrServer as String: host,
-            kSecAttrAccount as String: keychainAccount,
-            kSecReturnData as String: true,
-            kSecMatchLimit as String: kSecMatchLimitOne,
-        ]
+    static func save(_ password: String, for host: String) -> Bool {
+        var item = query(for: host)
+        let values = [kSecValueData as String: Data(password.utf8)]
+        let status = SecItemUpdate(item as CFDictionary, values as CFDictionary)
+        guard status == errSecItemNotFound else { return status == errSecSuccess }
+        item[kSecAttrAccessible as String] = kSecAttrAccessibleWhenUnlockedThisDeviceOnly
+        item[kSecValueData as String] = Data(password.utf8)
+        return SecItemAdd(item as CFDictionary, nil) == errSecSuccess
+    }
+
+    static func remove(for host: String) -> Bool {
+        let status = SecItemDelete(query(for: host) as CFDictionary)
+        return status == errSecSuccess || status == errSecItemNotFound
+    }
+
+    static func load(for host: String) -> String? {
+        var query = Self.query(for: host)
+        query[kSecReturnData as String] = true
+        query[kSecMatchLimit as String] = kSecMatchLimitOne
         var item: CFTypeRef?
         guard SecItemCopyMatching(query as CFDictionary, &item) == errSecSuccess,
               let data = item as? Data else { return nil }

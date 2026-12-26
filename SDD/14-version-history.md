@@ -2,6 +2,7 @@
 
 | Version | Date | Author | Changes |
 | --------- | ------ | -------- | --------- |
+| SDD V3.43 | 2026-12-26 | MRRC | iOS 主屏点击频率可输入 MHz。确定后通过现有 `freq` 指令设置当前 VFO，显示跟随服务端回传；取消不发指令。 |
 | SDD V3.42 | 2026-12-26 | MRRC | UC-001：iOS「连接电台」直接启动认证，首次登录和 Reconnect 共用流程，取得令牌后再连接四路 WebSocket。登录密码与会话令牌分开，关机取消尚未完成的登录。 |
 | SDD V3.41 | 2026-12-26 | MRRC | UC-001：iOS 登录页默认不保存密码；开启「记住密码」后点连接时按服务器地址写入本机钥匙串，下次只回填、不自动连接；关闭立即删除该地址的密码。 |
 | SDD V3.40 | 2026-12-16 | pi | **新增 Kenwood ASCII-CAT 家族（TS-590S `ts590` / TS-450SAT `ts450`，AD-045）—— 离线规格路线，真机验收在 W103D 盒子上待做，发射默认闸门关。** ① 新包 `backends/kenwood/`（画像 `kenwood_profiles.py` + `KenwoodCatController` + `KenwoodBackend`）：传输骨架照搬 Yaesu `cat_core.py`，wire form 全为 Kenwood（`FA/FB<11d>`、`MD<digit>`、`TX;/RX;`、`?;` 拒收）；② 两机差异全部是画像数据：TS-590S 115200 8N1（4800 配 2 stop bits）、`SM0`、模式读 `SF0`、滤波 `SH`/`FW`、`PC###`、`PS`、天调 `AC100/AC110/AC111`、`AN1/AN2`、`RM` 表；TS-450SAT 4800 **8N2 + RTS/CTS**（`MRRC_TS450_RTSCTS=0` 逃生口）、`SM`、模式读 `IF;`（`info[29]`）、滤波 `FL` 码、无 `PS`/无天调；③ 音频：TS-590S 内置 USB 声卡（48000，**菜单 63 必须 = USB**，否则按键有载波没声音），TS-450SAT 外置声卡；④ 两机无频谱 → `scope_type="none"`，瀑布走 S 表合成；⑤ 初始 `verified=False` / `tx_gated=True`（AD-019），能力位照 Hamlib caps 保守起步；⑥ 接线：注册表、`config._DEFAULT_BAUD_BY_MODEL`、`static/index.html` 下拉、两份盒子画像、PyInstaller hiddenimports、`server.diag_tool_for`、`linux/mrrc_radio.py::unverified_models()` 改从 `model_verification()` 派生（补回漏掉的 `g90`）、`tests/test_box_profiles` 的 g90 基线失败；⑦ 新增 `tests/test_kenwood_{profiles,cat_core,wiring,diag}.py` 63 项，套件 4862 / 219 模块；`_diag_kenwood.py` 只读自检（含 `EX063/064/065` 菜单读回）；⑧ 真机验证与盒子线 FP 交付列为下一步。 |

@@ -4,6 +4,8 @@ import SwiftUI
 /// (S 值不在这里重复显示——频谱下方的 SMeterView 已有。)
 struct HeaderView: View {
     @EnvironmentObject var viewModel: RadioViewModel
+    @State private var showingFrequencyInput = false
+    @State private var frequencyInput = ""
 
     var body: some View {
         VStack(spacing: 2) {
@@ -55,8 +57,29 @@ struct HeaderView: View {
             }
 
             // Row 2: Frequency display (fills row)
-            FrequencyDisplayView(freqHz: viewModel.state.activeFreq)
-                .padding(.horizontal, 4)
+            Button {
+                frequencyInput = ""
+                showingFrequencyInput = true
+            } label: {
+                FrequencyDisplayView(freqHz: viewModel.state.activeFreq)
+                    .padding(.horizontal, 4)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("设置频率")
+            .accessibilityValue(currentMHz + " MHz")
+            .alert("输入频率（MHz）", isPresented: $showingFrequencyInput) {
+                TextField("例如 14.074", text: $frequencyInput)
+                    .keyboardType(.decimalPad)
+                Button("取消", role: .cancel) {}
+                Button("确定") {
+                    guard let hz = FrequencyInput.parseMHz(frequencyInput) else { return }
+                    viewModel.setFrequency(hz)
+                }
+                .disabled(FrequencyInput.parseMHz(frequencyInput) == nil || !viewModel.state.ctrlConnected)
+            } message: {
+                Text("当前频率：\(currentMHz) MHz\n范围：0.03–75 MHz，最多 6 位小数")
+            }
 
             // Row 3: Band name
             HStack {
@@ -66,6 +89,10 @@ struct HeaderView: View {
             }.padding(.horizontal, 12)
         }
         .padding(.vertical, 4)
+    }
+
+    private var currentMHz: String {
+        String(format: "%.6f", Double(viewModel.state.activeFreq) / 1_000_000)
     }
 
     private func wsDot(_ on: Bool, _ label: String) -> some View {

@@ -1,5 +1,15 @@
 import SwiftUI
 
+enum FrequencyInput {
+    static func parseMHz(_ input: String) -> Int? {
+        let text = input.trimmingCharacters(in: .whitespacesAndNewlines)
+            .replacingOccurrences(of: ",", with: ".")
+        guard text.wholeMatch(of: #/[0-9]{1,2}(\.[0-9]{1,6})?/#) != nil,
+              let mhz = Double(text), (0.03...75).contains(mhz) else { return nil }
+        return Int((mhz * 1_000_000).rounded())
+    }
+}
+
 /// Frequency display: thin elongated digits with vintage digital-tube feel.
 /// Format: XX.XXX.X (10Hz precision).
 struct FrequencyDisplayView: View {

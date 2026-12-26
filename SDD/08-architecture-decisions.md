@@ -141,19 +141,19 @@
 
 The setter's own 1 s `skip_next_poll("if")` was in force at .920, and both read-time guards had already passed at .3xx — what changed between them was the operator's set. `_poll_if` now records the instant `FA` was read and drops `vfo_a_freq` from the batch if `skip_next_poll("if")` was armed **after** that instant; `mode`/`s_meter` from the same batch are kept (they are not what the operator moved). Comparing against the read time rather than the remaining window is what makes it exact: it still fires when the window has already expired, and it never fires for a read taken after the set. Regression test: `tests/test_poll_scheduler.py::StaleFrequencyReadTests`.
 
-## AD-010: Memory Channels as Server-Side JSON
+## AD-010: Shared Server Memories and Local iOS Memories
 
 | Attribute | Value |
 | ----------- | ------- |
 | Type | Design |
 | Status | Implemented |
-| Decision | Memory channels stored server-side in `mem_channels.json`; API: GET/POST `/api/mem_channels`; auto-broadcast to all clients on change |
+| Decision | Shared memories use server-side `mem_channels.json`, GET/POST `/api/mem_channels` and broadcasts. The iOS app instead owns a local SQLite list. |
 
-**Problem**: Client-side-only storage loses channels across devices/browsers. Server-side persistence ensures all clients see the same channels.
+**Problem**: Web and remote controls share numbered slots. iOS needs a private list independent of server availability, selected radio and slot count.
 
-**Rationale**: Simple JSON file is adequate for 6-99 channel slots. No database needed. Auto-broadcast keeps all clients in sync.
+**Rationale**: The shared six slots retain their JSON protocol. On iOS, `MemoryChannelsManager` serializes SQLite access in an actor; rows have stable IDs, names, integer Hz and mode. The app reads them in insertion order from Application Support and only publishes successful writes.
 
-**Consequences**: Channels survive server restarts. File is human-editable. No per-user channel isolation (single shared-password model).
+**Consequences**: iOS ignores server memory lists, including the initial snapshot. There is no import or sync in either direction. The local list has no application-defined count limit. Recall sends `memRecall` with frequency and mode, not a slot or name. Server memories remain unchanged.
 
 ## AD-011: 48kHz Codec Domain with Per-Backend Device-Rate Bridge
 

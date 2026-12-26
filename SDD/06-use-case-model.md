@@ -68,9 +68,9 @@ The actors are the operator, constrained listener, SDR visitor, embedded termina
 | Field | Description |
 | --- | --- |
 | Goal | Save, delete and recall frequency/mode channels |
-| Basic Flow | Authenticated `memSave`/REST write persists JSON; recall uses the same atomic frequency/mode path as local controls |
-| Postconditions | Memories survive restart and all clients receive updates |
-| Exceptions | Listen role may recall but not mutate; request schema validation and backup remain open as I7 |
+| Basic Flow | Shared clients use `memSave`/REST; iOS adds, edits and deletes directly in local SQLite. Both recall via the atomic frequency/mode path. |
+| Postconditions | Memories survive restart. Only shared clients use server updates; iOS reconnects leave its list intact. |
+| Exceptions | Listen role cannot mutate shared memories; I7 concerns server writes only. iOS local edits do not require a control socket; tuning does. |
 
 ### UC-008: View Multi-Meter Telemetry
 

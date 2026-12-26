@@ -13,8 +13,9 @@ and SwiftUI interaction still require device verification.
 confirmation wiring and a Swift parser test skipped when Swift is unavailable.
 `test_ios_menus.py` adds 2 source-contract tests for mode, band and step
 selection on the main screen (4871/222 including all three iOS modules).
-`test_ios_memories.py` adds 3 checks for iOS grid wiring, server messages and
-Swift slot round trips (4874/223; the round trip requires Swift and Combine).
+`test_ios_memories.py` adds 4 checks for iOS grid wiring, recall-only networking,
+SQLite edits across reopening and the Swift store (4875/223; the Swift round
+trip requires macOS with Swift and SQLite3).
 
 4862 tests across 219 test modules（2026-12-16 Kenwood 家族 +63 / +4 模块：`test_kenwood_profiles` 16、`test_kenwood_cat_core` 27、`test_kenwood_wiring` 12、`test_kenwood_diag` 8；此前 4797/215：2026-12-14 实测 4783，2026-12-16 +13（G90 模式档/USB-D 读回）/ +9：G90 离线模拟电台整链路 `SimulatedRadioTests` 与 Hamlib/手册 校对后的三条加固断言，`test_xiegu_g90.py` 内同一模块、模块数不变；该日 +48：音频设备丢失恢复 +9（`test_audio.py` 的 `AudioDeviceGoneRecoveryTests`/`RxDownRecoveryLoopTests` 与 `test_server_ws_protocol.py` 的 `TXSessionRecordingTests` 增例）与 SWR SCAN / CW 解码 +39（`test_cw_decoder.py` 10、`test_swr_scan.py` 19、`test_swr_scan_server.py` 9、`test_cw_decode_server.py` 10）。此前口径：4618/209 from the last full `unittest discover` run on
 2026-12-12 plus the 2026-12-13 ATR-1000 protocol lane, measured per module — `test_atr_frames`

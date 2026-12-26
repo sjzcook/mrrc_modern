@@ -8,16 +8,14 @@ struct MemoryChannelsGrid: View {
     @State private var mode = ""
     @State private var modeOptions = RadioState.uiModes
     @State private var editing = false
+    @State private var saveFailed = false
 
     private func edit(_ channel: MemoryChannelsManager.MemoryChannel?) {
-        if channel == nil && viewModel.memChannels.freeIndex == nil {
-            viewModel.showError(title: "存储已满", message: "请长按已存频率，删除一条后再添加。")
-            return
-        }
+        saveFailed = false
         original = channel
         name = channel?.name ?? ""
         mode = channel?.mode ?? viewModel.state.modeName
-        // Other clients may have saved a mode outside the quick controls.
+        // The radio can be tuned to a mode outside the quick controls.
         modeOptions = RadioState.uiModes
         if !modeOptions.contains(mode) { modeOptions.append(mode) }
         let hz = channel?.freq ?? viewModel.state.activeFreq
@@ -26,13 +24,12 @@ struct MemoryChannelsGrid: View {
     }
 
     var body: some View {
-        let saved = viewModel.memoryChannels.compactMap { $0 }
-        let columns = Array(repeating: GridItem(.flexible(), spacing: 4), count: saved.count > 5 ? 4 : 3)
+        let columns = [GridItem(.adaptive(minimum: 88), spacing: 4)]
         LazyVGrid(columns: columns, spacing: 4) {
-            ForEach(saved) { channel in
-                Button(action: { viewModel.recallMemory(channel.index) }) {
+            ForEach(viewModel.memoryChannels) { channel in
+                Button(action: { viewModel.recallMemory(channel) }) {
                     VStack(spacing: 2) {
-                        Text(channel.name)
+                        Text(channel.displayName)
                             .font(.system(size: 11, weight: .bold))
                             .foregroundColor(.radioAccent)
                         Text(channel.freqDisplay)
@@ -49,21 +46,25 @@ struct MemoryChannelsGrid: View {
                 .contextMenu {
                     Button("编辑", systemImage: "pencil") { edit(channel) }
                     Button("删除", systemImage: "trash", role: .destructive) {
-                        viewModel.deleteMemory(channel)
+                        Task { await viewModel.deleteMemory(channel) }
                     }
                 }
             }
-            Button { edit(nil) } label: {
-                Image(systemName: "plus")
-                    .font(.headline)
-                    .foregroundColor(.radioAccent)
-                    .frame(maxWidth: .infinity, minHeight: 40)
-                    .background(Color.radioSurface).cornerRadius(4)
+            if viewModel.memoryLoadFailed {
+                Button("读取失败，重试") { Task { await viewModel.loadMemories() } }
+            } else {
+                Button { edit(nil) } label: {
+                    Image(systemName: "plus")
+                        .font(.headline)
+                        .foregroundColor(.radioAccent)
+                        .frame(maxWidth: .infinity, minHeight: 40)
+                        .background(Color.radioSurface).cornerRadius(4)
+                }
+                .accessibilityLabel("添加频率")
             }
-            .accessibilityLabel("添加频率")
         }
         .padding(.horizontal, 6)
-        .disabled(!viewModel.state.ctrlConnected || !viewModel.memChannels.canWrite)
+        .disabled(viewModel.memoryBusy)
         .sheet(isPresented: $editing) {
             NavigationStack {
                 Form {
@@ -88,20 +89,30 @@ struct MemoryChannelsGrid: View {
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbar {
                     ToolbarItem(placement: .cancellationAction) {
-                        Button("取消") { editing = false }
+                        Button("取消") { editing = false }.disabled(viewModel.memoryBusy)
                     }
                     ToolbarItem(placement: .confirmationAction) {
                         Button("确定") {
                             guard let hz = FrequencyInput.parseMHz(frequency) else { return }
-                            editing = false
-                            viewModel.saveMemory(original: original, name: name.trimmingCharacters(in: .whitespacesAndNewlines),
-                                                 freq: hz, mode: mode)
+                            Task {
+                                do {
+                                    try await viewModel.saveMemory(original: original,
+                                        name: name.trimmingCharacters(in: .whitespacesAndNewlines), freq: hz, mode: mode)
+                                    editing = false
+                                } catch {
+                                    saveFailed = true
+                                }
+                            }
                         }
-                        .disabled(FrequencyInput.parseMHz(frequency) == nil || !viewModel.state.ctrlConnected || !viewModel.memChannels.canWrite)
+                        .disabled(FrequencyInput.parseMHz(frequency) == nil || viewModel.memoryBusy)
                     }
                 }
             }
             .presentationDetents([.medium, .large])
+            .interactiveDismissDisabled(viewModel.memoryBusy)
+            .alert("无法保存到本机，请检查可用空间后重试。", isPresented: $saveFailed) {
+                Button("确定", role: .cancel) {}
+            }
         }
     }
 }

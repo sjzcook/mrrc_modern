@@ -10,7 +10,10 @@ final class RadioViewModel: ObservableObject {
     let audioPlayback = AudioPlaybackManager()
     let audioCapture = AudioCaptureManager()
     let spectrumProc = SpectrumProcessor()
-    let memChannels = MemoryChannelsManager()
+    private let memoryStore = MemoryChannelsManager()
+    @Published private(set) var memoryChannels: [MemoryChannelsManager.MemoryChannel] = []
+    @Published private(set) var memoryBusy = true
+    @Published private(set) var memoryLoadFailed = false
     private var cancellables = Set<AnyCancellable>()
     
     // Error handling state
@@ -25,6 +28,7 @@ final class RadioViewModel: ObservableObject {
          password: String? = nil) {
         connection = ConnectionManager(serverHost: serverHost, password: password)
         bindSockets()
+        Task { await loadMemories() }
     }
 
     // MARK: - Public API
@@ -156,47 +160,48 @@ final class RadioViewModel: ObservableObject {
         sendSet(field, hz)
     }
 
-    /// Let the server apply frequency and mode together.
-    func recallMemory(_ index: Int) {
-        guard memoryChannels.indices.contains(index), let channel = memoryChannels[index] else { return }
+    /// Recall sends only tuning parameters, never a database ID or name.
+    func recallMemory(_ channel: MemoryChannelsManager.MemoryChannel) {
+        guard state.ctrlConnected else {
+            showError(title: "未连接电台", message: "连接后可调用存储频率。")
+            return
+        }
         sendControl(["type": "memRecall", "freq": channel.freq, "mode": channel.mode])
     }
 
-    func saveMemory(original: MemoryChannelsManager.MemoryChannel?, name: String, freq: Int, mode: String) {
-        guard state.ctrlConnected,
-              let message = memChannels.saveMessage(original: original, name: name, freq: freq, mode: mode) else {
-            showError(title: "未保存", message: "连接或存储列表已变化，请检查后重试。")
-            return
-        }
-        sendMemoryWrite(message)
-    }
-
-    func deleteMemory(_ channel: MemoryChannelsManager.MemoryChannel) {
-        guard state.ctrlConnected, let message = memChannels.deleteMessage(channel) else {
-            showError(title: "未删除", message: "连接或存储列表已变化，请检查后重试。")
-            return
-        }
-        sendMemoryWrite(message)
-    }
-
-    private var memoryTimeout: Task<Void, Never>?
-
-    private func sendMemoryWrite(_ message: [String: Any]) {
-        sendControl(message)
-        memoryTimeout?.cancel()
-        memoryTimeout = Task { [weak self] in
-            try? await Task.sleep(for: .seconds(8))
-            guard !Task.isCancelled, let self, self.memChannels.pending else { return }
-            // Never retry a whole-list write with an old snapshot.
-            self.memChannels.loadFromServer([])
-            self.sendControl(["type": "memLoadAll"])
-            self.showError(title: "未收到存储确认", message: "正在重新读取频率列表，请核对结果。")
+    func loadMemories() async {
+        memoryBusy = true
+        defer { memoryBusy = false }
+        do {
+            memoryChannels = try await memoryStore.load()
+            memoryLoadFailed = false
+        } catch {
+            memoryLoadFailed = true
         }
     }
 
-    /// Expose memory channels for UI binding.
-    var memoryChannels: [MemoryChannelsManager.MemoryChannel?] {
-        memChannels.channels
+    func saveMemory(original: MemoryChannelsManager.MemoryChannel?, name: String, freq: Int, mode: String) async throws {
+        guard !memoryBusy, !memoryLoadFailed else { throw CocoaError(.fileWriteUnknown) }
+        memoryBusy = true
+        defer { memoryBusy = false }
+        let saved = try await memoryStore.save(id: original?.id, name: name, freq: freq, mode: mode)
+        if let index = memoryChannels.firstIndex(where: { $0.id == saved.id }) {
+            memoryChannels[index] = saved
+        } else {
+            memoryChannels.append(saved)
+        }
+    }
+
+    func deleteMemory(_ channel: MemoryChannelsManager.MemoryChannel) async {
+        guard !memoryBusy, !memoryLoadFailed else { return }
+        memoryBusy = true
+        defer { memoryBusy = false }
+        do {
+            try await memoryStore.delete(id: channel.id)
+            memoryChannels.removeAll { $0.id == channel.id }
+        } catch {
+            showError(title: "未删除", message: "无法修改本机频率数据库，请重试。")
+        }
     }
 
     /// Step frequency up or down by `step` Hz.
@@ -347,14 +352,9 @@ final class RadioViewModel: ObservableObject {
             self?.objectWillChange.send()
         }.store(in: &cancellables)
 
-        memChannels.objectWillChange.sink { [weak self] _ in
-            self?.objectWillChange.send()
-        }.store(in: &cancellables)
-
         // ── Connection status sync ────────────────────────────
         connection.$ctrlConnected.receive(on: RunLoop.main).sink { [weak self] in
             self?.state.ctrlConnected = $0
-            if !$0 { self?.memChannels.loadFromServer([]) }
         }.store(in: &cancellables)
         connection.$audioRXConnected.receive(on: RunLoop.main).sink { [weak self] in
             self?.state.audioRXConnected = $0
@@ -387,9 +387,6 @@ final class RadioViewModel: ObservableObject {
                     if let fullData = json["data"] as? [String: Any] {
                         self.state.applyFullState(fullData)
                     }
-                    if let memChannels = json["memChannels"] as? [Any] {
-                        self.memChannels.loadFromServer(memChannels)
-                    }
                 case "stateUpdate":
                     if let fields = json["fields"] as? [String: Any] {
                         self.state.applyStateUpdate(fields)
@@ -398,14 +395,6 @@ final class RadioViewModel: ObservableObject {
                     break
                 case "error":
                     self.state.connectionError = json["message"] as? String
-                    if self.memChannels.pending {
-                        self.memChannels.rejectWrite()
-                        self.showError(title: "存储操作失败", message: self.state.connectionError ?? "请重试。")
-                    }
-                case "memChannels":
-                    if let channels = json["channels"] as? [Any] {
-                        self.memChannels.loadFromServer(channels)
-                    }
                 default:
                     break
                 }

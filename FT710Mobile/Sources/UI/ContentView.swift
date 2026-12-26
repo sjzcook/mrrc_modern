@@ -48,19 +48,17 @@ struct ContentView: View {
             // Fixed header (frequency + status), like the web header bar
             HeaderView().padding(.horizontal, 10).padding(.top, 2).background(Color.radioBg)
 
-            // Compact single-screen layout, no scrolling
-            ZStack(alignment: .bottom) {
-                VStack(spacing: 4) {
-                    // ── FFT + Waterfall / Spectrum ──
-                    VStack(spacing: 0) {
-                        FFTLineView()
-                            .frame(height: 66)
-                        WaterfallView()
-                            .frame(height: 67)
-                    }
-                    .frame(height: 133)
-                    .padding(.horizontal, 6)
+            // Keep waterfall tuning gestures out of the scrolling controls.
+            VStack(spacing: 0) {
+                FFTLineView().frame(height: 66)
+                WaterfallView().frame(height: 67)
+            }
+            .padding(.horizontal, 6)
+            .padding(.bottom, 4)
 
+            // Keep the last memory row reachable above the fixed PTT footer.
+            ScrollView {
+                VStack(spacing: 4) {
                     // ── S-meter ──
                     SMeterView()
 
@@ -134,15 +132,14 @@ struct ContentView: View {
                                 .font(.system(size: 14, weight: .bold)).foregroundColor(.radioAccent)
                                 .frame(width: 44, height: 38).background(Color.radioSurface).cornerRadius(4)
                         }
-                        // Step selector — cycles through preset step sizes (matches web)
-                        Button(action: {
-                            let steps = [10, 100, 1000, 5000, 10000, 25000]
-                            if let idx = steps.firstIndex(of: tuneStep) {
-                                tuneStep = steps[(idx + 1) % steps.count]
-                            } else {
-                                tuneStep = 1000
+                        Menu {
+                            Picker("步进", selection: $tuneStep) {
+                                ForEach([10, 100, 1000, 5000, 10000, 25000], id: \.self) { hz in
+                                    Text(stepLabel(hz)).tag(hz)
+                                }
                             }
-                        }) {
+                            .pickerStyle(.inline)
+                        } label: {
                             Text(stepLabel(tuneStep))
                                 .font(.system(size: 17, weight: .bold, design: .monospaced))
                                 .foregroundColor(.radioAccent)
@@ -194,25 +191,13 @@ struct ContentView: View {
                         }
                     }.padding(.horizontal, 6)
 
-                    // ── Memory channels grid ──
-                    LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible()), GridItem(.flexible())], spacing: 4) {
-                        ForEach(0..<6, id: \.self) { index in
-                            Button(action: { viewModel.recallMemory(index) }) {
-                                VStack(spacing: 2) {
-                                    Text("M\(index + 1)").font(.system(size: 11, weight: .bold)).foregroundColor(.radioAccent)
-                                    if let channel = viewModel.memoryChannels[index] {
-                                        Text(channel.freqDisplay).font(.system(size: 10, design: .monospaced)).foregroundColor(Color.radioText)
-                                    }
-                                }.frame(maxWidth: .infinity).frame(height: 40)
-                                    .background(Color.radioSurface).cornerRadius(4)
-                            }
-                        }
-                    }.padding(.horizontal, 6)
-
-                    Spacer(minLength: 0)
+                    MemoryChannelsGrid()
                 }
                 .background(Color.radioBg)
+            }
+            .scrollBounceBehavior(.basedOnSize)
 
+            Group {
                 // ── Fixed PTT footer (2× height for easy operation) ──
                 VStack(spacing: 0) {
                     if viewModel.state.txStatus > 0 {

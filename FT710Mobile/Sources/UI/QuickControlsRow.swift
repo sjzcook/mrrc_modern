@@ -1,32 +1,16 @@
 import SwiftUI
 
-/// Single-row cycling controls: Mode · Band · Filter · ATT · IPO
-/// Each button cycles through its options on tap (轮转方式).
+/// Mode and band menus, followed by cycling Filter · ATT · IPO buttons.
 struct QuickControlsRow: View {
     @EnvironmentObject var viewModel: RadioViewModel
 
-    // MARK: - Mode
-
-    private var modeIndex: Int {
-        RadioState.uiModes.firstIndex(of: viewModel.state.modeName) ?? 1
-    }
-
-    private func cycleMode() {
-        let idx = (modeIndex + 1) % RadioState.uiModes.count
-        viewModel.setMode(RadioState.uiModes[idx])
-    }
-
-    // MARK: - Band
-
-    private var bandIndex: Int {
-        RadioState.bands.firstIndex(where: {
-            $0.start <= viewModel.state.activeFreq && viewModel.state.activeFreq <= $0.end
-        }) ?? 5
-    }
-
-    private func cycleBand() {
-        let idx = (bandIndex + 1) % RadioState.bands.count
-        viewModel.setBand(RadioState.bands[idx].defaultFreq)
+    @ViewBuilder
+    private func menuItem(_ title: String, selected: Bool) -> some View {
+        if selected {
+            Label(title, systemImage: "checkmark")
+        } else {
+            Text(title)
+        }
     }
 
     // MARK: - Filter
@@ -81,16 +65,32 @@ struct QuickControlsRow: View {
 
     var body: some View {
         HStack(spacing: 4) {
-            CycleTapButton(
-                label: viewModel.state.modeDisplay,
-                color: .radioAccent,
-                action: cycleMode
-            )
-            CycleTapButton(
-                label: RadioState.bands[bandIndex].name,
-                color: .radioAccent,
-                action: cycleBand
-            )
+            Menu {
+                ForEach(RadioState.uiModes, id: \.self) { mode in
+                    Button {
+                        guard mode != viewModel.state.modeName else { return }
+                        viewModel.setMode(mode)
+                    } label: {
+                        menuItem(RadioState.modeDisplayNames[mode] ?? mode, selected: mode == viewModel.state.modeName)
+                    }
+                }
+            } label: {
+                QuickControlLabel(label: viewModel.state.modeDisplay, color: .radioAccent)
+            }
+            Menu {
+                ForEach(RadioState.bands.indices, id: \.self) { index in
+                    let band = RadioState.bands[index]
+                    Button {
+                        // Don't reset a tuned frequency when reselecting its band.
+                        guard band.name != viewModel.state.bandName else { return }
+                        viewModel.setBand(band.defaultFreq)
+                    } label: {
+                        menuItem(band.name, selected: band.name == viewModel.state.bandName)
+                    }
+                }
+            } label: {
+                QuickControlLabel(label: viewModel.state.bandName, color: .radioAccent)
+            }
             CycleTapButton(
                 label: formatFilter(),
                 color: .radioAccent,
@@ -125,13 +125,22 @@ struct CycleTapButton: View {
 
     var body: some View {
         Button(action: action) {
-            Text(label)
-                .font(.system(size: 11, weight: .bold, design: .monospaced))
-                .foregroundColor(.black)
-                .frame(maxWidth: .infinity)
-                .frame(height: 28)
-                .background(color)
-                .cornerRadius(6)
+            QuickControlLabel(label: label, color: color)
         }
+    }
+}
+
+private struct QuickControlLabel: View {
+    let label: String
+    let color: Color
+
+    var body: some View {
+        Text(label)
+            .font(.system(size: 11, weight: .bold, design: .monospaced))
+            .foregroundColor(.black)
+            .frame(maxWidth: .infinity)
+            .frame(height: 28)
+            .background(color)
+            .cornerRadius(6)
     }
 }

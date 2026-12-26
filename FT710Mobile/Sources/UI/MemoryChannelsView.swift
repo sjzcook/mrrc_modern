@@ -10,7 +10,7 @@ struct MemoryChannelsView: View {
         VStack(spacing: 2) {
             Text("MEMORY").font(.system(size: 9, weight: .bold)).foregroundColor(.radioMuted)
             LazyVGrid(columns: columns, spacing: 4) {
-                ForEach(0..<10, id: \.self) { i in
+                ForEach(channels.indices, id: \.self) { i in
                     if let ch = channels[i] {
                         Button(action: {
                             viewModel.setFrequency(ch.freq)

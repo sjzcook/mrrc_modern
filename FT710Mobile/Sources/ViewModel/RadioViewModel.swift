@@ -138,7 +138,10 @@ final class RadioViewModel: ObservableObject {
 
     /// Send a JSON {"type":"set","field":...,"value":...} command.
     private func sendSet(_ field: String, _ value: Any) {
-        let msg: [String: Any] = ["type": "set", "field": field, "value": value]
+        sendControl(["type": "set", "field": field, "value": value])
+    }
+
+    private func sendControl(_ msg: [String: Any]) {
         if let json = try? JSONSerialization.data(withJSONObject: msg),
            let str = String(data: json, encoding: .utf8) {
             connection.sendControl(str)
@@ -153,16 +156,42 @@ final class RadioViewModel: ObservableObject {
         sendSet(field, hz)
     }
 
-    /// Recall a memory channel by index (0-9).
+    /// Let the server apply frequency and mode together.
     func recallMemory(_ index: Int) {
-        guard let channel = memChannels.channels[index] else { return }
-        setFrequency(channel.freq)
-        setMode(channel.mode)
+        guard memoryChannels.indices.contains(index), let channel = memoryChannels[index] else { return }
+        sendControl(["type": "memRecall", "freq": channel.freq, "mode": channel.mode])
     }
 
-    /// Save current frequency to a memory channel.
-    func saveMemory(_ index: Int) {
-        memChannels.storeFrequency(index, freq: state.activeFreq, mode: state.modeName)
+    func saveMemory(original: MemoryChannelsManager.MemoryChannel?, name: String, freq: Int, mode: String) {
+        guard state.ctrlConnected,
+              let message = memChannels.saveMessage(original: original, name: name, freq: freq, mode: mode) else {
+            showError(title: "未保存", message: "连接或存储列表已变化，请检查后重试。")
+            return
+        }
+        sendMemoryWrite(message)
+    }
+
+    func deleteMemory(_ channel: MemoryChannelsManager.MemoryChannel) {
+        guard state.ctrlConnected, let message = memChannels.deleteMessage(channel) else {
+            showError(title: "未删除", message: "连接或存储列表已变化，请检查后重试。")
+            return
+        }
+        sendMemoryWrite(message)
+    }
+
+    private var memoryTimeout: Task<Void, Never>?
+
+    private func sendMemoryWrite(_ message: [String: Any]) {
+        sendControl(message)
+        memoryTimeout?.cancel()
+        memoryTimeout = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(8))
+            guard !Task.isCancelled, let self, self.memChannels.pending else { return }
+            // Never retry a whole-list write with an old snapshot.
+            self.memChannels.loadFromServer([])
+            self.sendControl(["type": "memLoadAll"])
+            self.showError(title: "未收到存储确认", message: "正在重新读取频率列表，请核对结果。")
+        }
     }
 
     /// Expose memory channels for UI binding.
@@ -325,6 +354,7 @@ final class RadioViewModel: ObservableObject {
         // ── Connection status sync ────────────────────────────
         connection.$ctrlConnected.receive(on: RunLoop.main).sink { [weak self] in
             self?.state.ctrlConnected = $0
+            if !$0 { self?.memChannels.loadFromServer([]) }
         }.store(in: &cancellables)
         connection.$audioRXConnected.receive(on: RunLoop.main).sink { [weak self] in
             self?.state.audioRXConnected = $0
@@ -357,7 +387,7 @@ final class RadioViewModel: ObservableObject {
                     if let fullData = json["data"] as? [String: Any] {
                         self.state.applyFullState(fullData)
                     }
-                    if let memChannels = json["memChannels"] as? [[String: Any]] {
+                    if let memChannels = json["memChannels"] as? [Any] {
                         self.memChannels.loadFromServer(memChannels)
                     }
                 case "stateUpdate":
@@ -368,8 +398,12 @@ final class RadioViewModel: ObservableObject {
                     break
                 case "error":
                     self.state.connectionError = json["message"] as? String
+                    if self.memChannels.pending {
+                        self.memChannels.rejectWrite()
+                        self.showError(title: "存储操作失败", message: self.state.connectionError ?? "请重试。")
+                    }
                 case "memChannels":
-                    if let channels = json["channels"] as? [[String: Any]] {
+                    if let channels = json["channels"] as? [Any] {
                         self.memChannels.loadFromServer(channels)
                     }
                 default:

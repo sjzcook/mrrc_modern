@@ -43,7 +43,7 @@ final class MemoryChannelsManager: ObservableObject {
         var item = slots[index] as? [String: Any] ?? [:]
         item["label"] = name.isEmpty ? "M\(index + 1)" : name
         item["freq"] = freq
-        item["mode"] = original?.mode ?? mode
+        item["mode"] = mode
         updated[index] = item
         pending = true
         return ["type": "memSave", "channels": updated]
